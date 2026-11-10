@@ -2,14 +2,12 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\JamaahProfile;
 use App\Models\Package;
 use App\Models\User;
-use App\Models\JamaahProfile;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
-use Carbon\Carbon;
-
+use Illuminate\Support\Facades\Storage;
 
 class TestingSeeder extends Seeder
 {
@@ -27,7 +25,7 @@ class TestingSeeder extends Seeder
                 'price' => 28000000,
                 'quota' => 45,
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2026-01-15'),
+                'departure_date' => now()->addMonths(2), // Masih jalan (~2 bulan lagi)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -36,7 +34,7 @@ class TestingSeeder extends Seeder
                 'price' => 45000000,
                 'quota' => 30,
                 'payment_due_days' => 45, // Harus lunas lebih awal
-                'departure_date' => Carbon::parse('2026-03-10'),
+                'departure_date' => now()->addMonths(4), // Masih jalan (~4 bulan lagi)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -45,7 +43,7 @@ class TestingSeeder extends Seeder
                 'price' => 24000000,
                 'quota' => 50,
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2026-05-20'),
+                'departure_date' => now()->addMonths(5), // Masih jalan (~5 bulan lagi)
                 'departure_location' => 'Surabaya (SUB)',
             ],
             [
@@ -54,7 +52,7 @@ class TestingSeeder extends Seeder
                 'price' => 35000000,
                 'quota' => 40,
                 'payment_due_days' => 40,
-                'departure_date' => Carbon::parse('2026-02-10'),
+                'departure_date' => now()->addMonths(3), // Masih jalan (~3 bulan lagi)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -63,7 +61,7 @@ class TestingSeeder extends Seeder
                 'price' => 32000000,
                 'quota' => 45,
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2025-12-25'),
+                'departure_date' => now()->subMonths(2), // Expired / Sudah lewat (2 bulan lalu)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             // --- DATA UNTUK TESTING LOGIKA ---
@@ -73,7 +71,7 @@ class TestingSeeder extends Seeder
                 'price' => 26000000,
                 'quota' => 20,
                 'payment_due_days' => 30,
-                'departure_date' => now()->addDays(31), // Jatuh tempo = Besok (H-30)
+                'departure_date' => now()->addDays(31), // Masih jalan (Jatuh tempo = Besok, H-30)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -82,7 +80,7 @@ class TestingSeeder extends Seeder
                 'price' => 26000000,
                 'quota' => 20,
                 'payment_due_days' => 30,
-                'departure_date' => now()->addDays(10), // Jatuh tempo sudah lewat 20 hari lalu
+                'departure_date' => now()->addDays(10), // Berangkat 10 hari lagi (Jatuh tempo sudah lewat 20 hari lalu)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -91,7 +89,7 @@ class TestingSeeder extends Seeder
                 'price' => 25000000,
                 'quota' => 1, // Kuota kritis
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2026-06-01'),
+                'departure_date' => now()->addMonths(2)->addDays(15), // Masih jalan (~2.5 bulan lagi)
                 'departure_location' => 'Medan (KNO)',
             ],
             [
@@ -100,7 +98,7 @@ class TestingSeeder extends Seeder
                 'price' => 25000000,
                 'quota' => 0, // Sengaja 0
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2026-07-01'),
+                'departure_date' => now()->addMonths(3)->addDays(10), // Masih jalan (~3 bulan lagi)
                 'departure_location' => 'Jakarta (CGK)',
             ],
             [
@@ -109,15 +107,31 @@ class TestingSeeder extends Seeder
                 'price' => 22000000,
                 'quota' => 45,
                 'payment_due_days' => 30,
-                'departure_date' => Carbon::parse('2023-01-01'),
+                'departure_date' => now()->subYear(), // Expired / Sudah lewat (1 tahun lalu)
                 'departure_location' => 'Jakarta (CGK)',
             ],
         ];
 
-        foreach ($packages as $pkg) {
+        // Ambil gambar yang sudah ada di storage/app/public/packages
+        $disk = Storage::disk('public');
+        $availableImages = $disk->files('packages');
+        $availableImages = array_values(array_filter($availableImages, function ($file) {
+            return in_array(strtolower(pathinfo($file, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'webp']);
+        }));
+
+        // Fallback jika belum ada file gambar di storage packages
+        if (empty($availableImages) && file_exists(public_path('img/kabah.jpg'))) {
+            $fallbackFile = 'packages/default_cover.jpg';
+            $disk->put($fallbackFile, file_get_contents(public_path('img/kabah.jpg')));
+            $availableImages[] = $fallbackFile;
+        }
+
+        foreach ($packages as $index => $pkg) {
+            $coverImage = ! empty($availableImages) ? $availableImages[$index % count($availableImages)] : null;
+
             Package::create(array_merge($pkg, [
-                'cover_image_path' => null,
-                'facilities' => $facilities
+                'cover_image_path' => $coverImage,
+                'facilities' => $facilities,
             ]));
         }
 
@@ -155,7 +169,9 @@ class TestingSeeder extends Seeder
         ];
 
         foreach ($jamaahs as $j) {
-            if (User::where('email', $j['email'])->exists()) continue;
+            if (User::where('email', $j['email'])->exists()) {
+                continue;
+            }
 
             $user = User::create([
                 'name' => $j['name'],
@@ -168,9 +184,9 @@ class TestingSeeder extends Seeder
                 JamaahProfile::create([
                     'user_id' => $user->id,
                     'ktp_number' => $j['ktp'],
-                    'passport_number' => 'X' . rand(1000000, 9999999),
+                    'passport_number' => 'X'.rand(1000000, 9999999),
                     'phone_number' => $j['phone'],
-                    'address' => 'Jl. Contoh No. ' . rand(1, 100) . ', Jakarta',
+                    'address' => 'Jl. Contoh No. '.rand(1, 100).', Jakarta',
                     'date_of_birth' => '1980-01-01',
                 ]);
             } else {
